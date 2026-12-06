@@ -71,7 +71,9 @@ completes the missing release and never replaces an uploaded asset.
 
 1. **resolve**: works out the target and the kind of promote.
    - The target is the given version, or, when none is given, the version State's `latest`
-     tag points at on `UNIVERSAL`.
+     tag points at on `UNIVERSAL`. A given version must be a bare `X.Y.Z`. Before any write,
+     `resolve` fails unless State answers `200` for the target's `UNIVERSAL` row and the
+     GitHub release `<target>` exists.
    - The current stable is the version State's `stable` tag points at on `UNIVERSAL`.
    - The kind is **forward** when the target is newer than the current stable, **no-op**
      when it is the same, and **rollback** when it is older, comparing versions as semver.
