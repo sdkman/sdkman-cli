@@ -40,15 +40,16 @@ step 6, in the meta repo. Grilled on 2026-12-05.*
 - Every build is the same build: it points at `api.sdkman.io` whichever channel it is for.
 - Every release writes Mongo and State. Either write failing fails the release.
 - The writes run in their own job, so a failed write is retried without a new version.
-- The State write is one script, `bin/release-state.sh`, identical in both CLI repositories.
+- The State write lives once, in the shared `sdkman/.github` repository, and both CLIs use it.
 
 ## Behaviour
 
 ### Beta
 
 `beta.yml` ("Beta") is started from the Actions tab with a level, `patch`, `minor` or `major`
-(default `patch`). It no longer runs on a push. `release.yml` is removed. The jobs run in
-order:
+(default `patch`). It no longer runs on a push. `release.yml` is removed. Every job fails unless the run was started from `master` (`github.ref` is
+`refs/heads/master`). The jobs
+run in order:
 
 1. **version**: takes the newest git tag of the form `X.Y.Z` (today `5.24.0`), bumps it at
    the given level, and fails if that tag already exists. Tags are not prefixed with `v`.
@@ -59,9 +60,14 @@ order:
    version's release. Nothing is announced.
 4. **publish**: writes the release (see [Publishing](#publishing)).
 
+Beta and Promote share one concurrency group, so a second run waits for the first.
+`release` fails if the tag exists on another commit. If it exists on this commit, `release`
+completes the missing release and never replaces an uploaded asset.
+
 ### Promote
 
-`promote.yml` ("Promote") is started from the Actions tab with an optional `version`.
+`promote.yml` ("Promote") is started from the Actions tab with an optional `version`. Every job fails unless the run was started from `master` (`github.ref` is
+`refs/heads/master`).
 
 1. **resolve**: works out the target and the kind of promote.
    - The target is the given version, or, when none is given, the version State's `latest`
@@ -70,12 +76,13 @@ order:
    - The kind is **forward** when the target is newer than the current stable, **no-op**
      when it is the same, and **rollback** when it is older, comparing versions as semver.
 2. **publish**: writes the promote (see [Publishing](#publishing)).
-3. **release**: only for a forward promote. Turns the GitHub prerelease `<target>` into a
-   full release, marks it as the repository's latest release, and announces it on Mastodon
-   and Bluesky as a stable release does today.
+3. **release**: for a forward promote, or for a no-op promote whose target is still a GitHub
+   prerelease. It turns the prerelease into a full release, marks it latest and announces it
+   on Mastodon and Bluesky. A target that is already a full release is left alone and not
+   announced. It replaces the release's notes with the commits since the stable version
+   `resolve` found, so the announced changelog covers every beta in between.
 
-A no-op promote rewrites the same values in both stores and announces nothing. A rollback
-moves the tags back and announces nothing; its GitHub release is left as it is.
+A no-op promote rewrites the same values in both stores and announces nothing. A rollback moves `stable` back and announces nothing; its GitHub release is left as it is.
 
 ### Publishing
 
@@ -88,8 +95,9 @@ Both workflows end their writes in a `publish` job, and it is the only job that 
    - for a beta, posts the `UNIVERSAL` row with `tags: ["latest"]`;
    - for a promote, assigns `stable` to the target's `UNIVERSAL` row.
 
-Both writes are idempotent, so re-running `publish` for the same version is harmless. If
-either fails, the job fails, and GitHub's "Re-run failed jobs" retries `publish` alone for the
+Before writing, `publish` reads State. A beta's `publish` fails if `latest` points at a
+newer version. A promote's `publish` fails if `stable` no longer points where `resolve`
+found it. Re-running is harmless only while nothing newer has shipped. If either fails, the job fails, and GitHub's "Re-run failed jobs" retries `publish` alone for the
 same version, using the outputs of the jobs that passed.
 
 The row's URL is
@@ -97,9 +105,11 @@ The row's URL is
 
 ### `bin/release-state.sh`
 
-The same file, byte for byte, in `sdkman-cli` and `sdkman-cli-native`. It takes its
-credentials from the environment of the one step that runs it: `STATE_EMAIL` and
-`STATE_PASSWORD`, and `STATE_URL` (default `https://state.sdkman.io`).
+It lives once, as a reusable workflow in `sdkman/.github`, beside the reusable workflows both
+CLIs already call, and both CLIs' workflows call it. It runs only in GitHub Actions, never from a shell, so the working agreement's
+local-by-default rule does not apply to it: it always targets `https://state.sdkman.io`,
+and its login comes from the `production` environment, which stands in for typing the
+host back.
 
 | Command | Does | Expects |
 |---|---|---|
@@ -109,15 +119,18 @@ credentials from the environment of the one step that runs it: `STATE_EMAIL` and
 
 ## Business Rules
 
-1. **Fail loudly.** A missing argument or variable fails before any request. Any answer other
-   than the expected status fails the script with that status and State's answer on stderr.
-   The password is never printed. `bin/release-binary.sh` likewise fails, rather than
-   returning quietly, when a parameter is missing or the Mongo write fails.
+1. **Fail loudly.** A missing argument or variable fails before any request. Any status other than the expected one, or no answer at all, makes the
+   script exit `1`. It prints the status, or the connection error, and State's answer on
+   stderr.
+   The password is never printed. `bin/release-binary.sh` likewise exits non-zero before any write when a parameter is
+   missing. It also exits non-zero when the `mongo` shell does, or when the update does not
+   match exactly one `application` document.
 2. **A beta moves `latest` only.** Posting the row with `tags: ["latest"]` moves `latest` off
    the previous beta. `stable` stays where it is until a promote.
 3. **A promote adds `stable` and nothing else.** It assigns the one tag, so the row keeps
-   `latest` if it still has it. Re-posting the row would replace its tags, and could take
-   `latest` from a newer beta or leave the beta channel without one.
+   `latest` if it still has it. The tag route needs no URL and changes nothing but that one
+   tag. Re-posting a row adds the tags it lists and removes none, but it moves each tag it
+   lists, so a re-post tagged `latest` takes `latest` from any newer beta.
 4. **One build for both channels.** The channel a user is on lives in their config
    (`sdkman_beta_channel`), and `sdk selfupdate` already picks the beta or stable URLs from
    it. The API host baked into the build plays no part, so every build bakes the stable one,
@@ -143,14 +156,15 @@ credentials from the environment of the one step that runs it: `STATE_EMAIL` and
   version. A separate `publish` job retries only the writes.
 - **Promote defaults to State's `latest`.** It promotes what beta users actually run. The
   newest git tag could be a beta whose publish failed.
-- **One script, copied.** A shared GitHub action would need a new repository and a
-  cross-repository dependency for every release. The script is short and identical in both.
+- **One shared copy.** `sdkman/.github` already holds reusable workflows both CLIs call, so
+  the State write lives there once rather than as two copies that can drift.
 - **Mongo until step 12.** The Mongo write stays until every reader of `application` has
   moved to State (execution plan step 12), when it and its secrets are removed.
 
 ## Examples
 
-Starting point: `5.24.0` carries `stable` and `latest`.
+Starting point: in State, `5.24.0` carries `stable` and `latest`. In Mongo, stable is
+`5.24.0` and beta is the `latest+<hash>` of the last push to `master`.
 
 | Run | State afterwards | Mongo afterwards | GitHub |
 |---|---|---|---|
@@ -163,6 +177,11 @@ Starting point: `5.24.0` carries `stable` and `latest`.
 
 ## Out of Scope
 
+- Stopping the push-triggered beta now: disable `Beta Release` in the Actions tab, an
+  operations step before any further push to `master`. Mongo's bash beta stays
+  `latest+<hash>` until the first new beta writes `5.24.1`.
+- Restricting the `production` environment to `master`: an operations step before this
+  merges (execution plan step 6).
 - Creating the `sdkcli` vendor login and storing its password: done in step 5, stored as an
   operations step before this merges.
 - The rolling `latest` GitHub release that betas used to overwrite. It stays as it is.
@@ -175,6 +194,7 @@ Starting point: `5.24.0` carries `stable` and `latest`.
 
 - [ ] `release.yml` is gone; `beta.yml` and `promote.yml` are started by hand only, and a push
       to `master` starts neither.
+- [ ] A run started from any other branch fails before tagging or writing.
 - [ ] A beta's version is the newest `X.Y.Z` tag bumped at the given level, and an existing
       tag fails the run before anything is published.
 - [ ] Every build bakes `https://api.sdkman.io/2` and `https://broker.sdkman.io`.
@@ -189,7 +209,10 @@ Starting point: `5.24.0` carries `stable` and `latest`.
       nor announces.
 - [ ] A promote never removes `latest` from any row.
 - [ ] Only the `publish` job declares `environment: production`.
-- [ ] `bin/release-state.sh` is byte-identical to the one in `sdkman-cli-native`.
+- [ ] Both CLIs write State through the one reusable workflow in `sdkman/.github`.
 - [ ] `bin/release-state.sh` and `bin/release-binary.sh` exit non-zero on a missing argument,
       a missing variable or an unexpected answer, and never print the password.
 - [ ] `bin/release-state.sh` has automated tests against a stub State, run on every pull request.
+- [ ] The version bump and the promote kind are computed by a script whose tests run on every
+      pull request. They cover patch, minor and major bumps, and forward, no-op and rollback
+      promotes, including `5.25.10` against `5.25.9`.
