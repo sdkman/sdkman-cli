@@ -40,7 +40,8 @@ step 6, in the meta repo. Grilled on 2026-12-05.*
 - Every build is the same build: it points at `api.sdkman.io` whichever channel it is for.
 - Every release writes Mongo and State. Either write failing fails the release.
 - The writes run in their own job, so a failed write is retried without a new version.
-- The State write lives once, in the shared `sdkman/.github` repository, and both CLIs use it.
+- Both writes live once, in a composite action in the shared `sdkman/.github` repository, and
+  both CLIs use it.
 
 ## Behaviour
 
@@ -88,12 +89,12 @@ A no-op promote rewrites the same values in both stores and announces nothing. A
 
 ### Publishing
 
-Both workflows end their writes in a `publish` job, and it is the only job that declares
-`environment: production`. In order:
+Both workflows end their writes in a `publish` job, which runs the `cli-publish` action (see
+[The `cli-publish` action](#the-cli-publish-action)). In order:
 
-1. **Mongo.** `bin/release-binary.sh` sets `betaCliVersion` (beta) or `stableCliVersion`
-   (promote) to the version as it is, with no `latest+` prefix.
-2. **State.** `bin/release-state.sh` logs in as `sdkcli@sdkman.io`, then:
+1. **Mongo.** Sets `betaCliVersion` (beta) or `stableCliVersion` (promote) to the version as
+   it is, with no `latest+` prefix.
+2. **State.** Logs in as `sdkcli@sdkman.io`, then:
    - for a beta, posts the `UNIVERSAL` row with `tags: ["latest"]`;
    - for a promote, assigns `stable` to the target's `UNIVERSAL` row.
 
@@ -105,28 +106,36 @@ same version, using the outputs of the jobs that passed.
 The row's URL is
 `https://github.com/sdkman/sdkman-cli/releases/download/<version>/sdkman-cli-<version>.zip`.
 
-### `bin/release-state.sh`
+### The `cli-publish` action
 
-It lives once, as a reusable workflow in `sdkman/.github`, beside the reusable workflows both
-CLIs already call, and both CLIs' workflows call it. It runs only in GitHub Actions, never from a shell, so the working agreement's
-local-by-default rule does not apply to it: it always targets `https://state.sdkman.io`,
-and its login comes from the `production` environment, which stands in for typing the
-host back.
+Both CLIs' release writes live once, as a composite action at `actions/cli-publish` in
+`sdkman/.github`, beside the reusable workflows both CLIs already call. Each CLI uses it as
+steps of its own jobs, pinned to a release tag (`@v1`), so a push to `sdkman/.github` never
+changes how a CLI releases. The action carries its own scripts and tests. Its credentials
+are passed in as inputs from the calling repository's secrets.
+
+It runs only in GitHub Actions, never from a shell, so the working agreement's
+local-by-default rule does not apply to it: it always targets `https://state.sdkman.io`.
 
 | Command | Does | Expects |
 |---|---|---|
-| `publish <candidate> <version> <tag> <PLATFORM>=<url>...` | logs in, then `POST /versions` per row with `visible: true` and `tags: [<tag>]` | `204` per row |
-| `tag <candidate> <version> <tag> <PLATFORM>...` | logs in, then `POST /versions/tags` per platform | `204` per platform |
+| `beta <candidate> <version> <PLATFORM>=<url>...` | reads State's `latest`; sets the beta field in Mongo; logs in and `POST /versions` per row with `visible: true` and `tags: ["latest"]` | `204` per row |
+| `promote <candidate> <version> <expected-stable> <PLATFORM>...` | reads State's `stable`; sets the stable field in Mongo; logs in and `POST /versions/tags` assigning `stable` per platform | `204` per platform |
 | `resolve <candidate> <tag> <PLATFORM>` | prints the version the tag points at, from State's public read | `200` |
+
+The Mongo field follows from the candidate and the channel: `betaCliVersion` and
+`stableCliVersion` for `sdkcli`, `betaNativeCliVersion` and `stableNativeCliVersion` for
+`sdkrs`. Any other candidate fails before any write. `bin/release-binary.sh` is removed.
 
 ## Business Rules
 
 1. **Fail loudly.** A missing argument or variable fails before any request. Any status other than the expected one, or no answer at all, makes the
    script exit `1`. It prints the status, or the connection error, and State's answer on
    stderr.
-   The password is never printed. `bin/release-binary.sh` likewise exits non-zero before any write when a parameter is
-   missing. It also exits non-zero when the `mongo` shell does, or when the update does not
-   match exactly one `application` document.
+   The password is never printed. The Mongo write likewise fails before any write when a
+   parameter is missing, and fails when the `mongo` shell does, or when the update does not
+   match exactly one `application` document. A failed Mongo write stops the action before
+   it writes State.
 2. **A beta moves `latest` only.** Posting the row with `tags: ["latest"]` moves `latest` off
    the previous beta. `stable` stays where it is until a promote.
 3. **A promote adds `stable` and nothing else.** It assigns the one tag, so the row keeps
@@ -142,8 +151,9 @@ host back.
    the edge for up to ten minutes and a promote often follows its beta closely.
 6. **Login rate limit.** State allows five logins per client address a minute. A `429` on
    login waits out the minute once and tries again.
-7. **Secrets in `production` only.** `SDKCLI_PASSWORD` and the `MONGO_*` secrets live in the
-   `production` environment, which only `master` may use. None is a repository secret.
+7. **Repository secrets, no environment.** `SDKCLI_PASSWORD` and the `MONGO_*` secrets are
+   repository secrets; no job declares an environment. The `master` check on every job
+   guards against releasing by accident, not against someone with write access.
 
 ## Design Decisions
 
@@ -158,8 +168,15 @@ host back.
   version. A separate `publish` job retries only the writes.
 - **Promote defaults to State's `latest`.** It promotes what beta users actually run. The
   newest git tag could be a beta whose publish failed.
-- **One shared copy.** `sdkman/.github` already holds reusable workflows both CLIs call, so
-  the State write lives there once rather than as two copies that can drift.
+- **One shared copy, as a composite action.** `sdkman/.github` already holds reusable
+  workflows both CLIs call, so both writes live there once rather than as two copies that can
+  drift (the two `bin/release-binary.sh` already had). A composite action rather than a
+  reusable workflow: it runs as steps of the caller's job and ships its own scripts. When
+  Mongo goes in step 12, its write is removed in one place and both CLIs move to `@v2`.
+- **No environment.** An environment's only use here was limiting the secrets to `master`,
+  and that limit was never set. Repository secrets are simpler, at the cost that anyone
+  with write access could read them from a workflow on a branch. `MONGO_*` is duplicated
+  across the two CLIs rather than shared at org level, until step 12 removes it (2026-12-13).
 - **Mongo until step 12.** The Mongo write stays until every reader of `application` has
   moved to State (execution plan step 12), when it and its secrets are removed.
 
@@ -182,10 +199,12 @@ Starting point: in State, `5.24.0` carries `stable` and `latest`. In Mongo, stab
 - Stopping the push-triggered beta now: disable `Beta Release` in the Actions tab, an
   operations step before any further push to `master`. Mongo's bash beta stays
   `latest+<hash>` until the first new beta writes `5.24.1`.
-- Restricting the `production` environment to `master`: an operations step before this
-  merges (execution plan step 6).
-- Creating the `sdkcli` vendor login and storing its password: done in step 5, stored as an
-  operations step before this merges.
+- Storing `SDKCLI_PASSWORD` and `MONGO_*` as repository secrets: an operations step before
+  this merges (execution plan step 6). The `Production` environment is deleted once this has
+  released through both writes.
+- Creating the `sdkcli` vendor login: done in step 5.
+- Building the `cli-publish` action in `sdkman/.github`: built and tagged `v1` before this
+  merges, to the behaviour described here.
 - The rolling `latest` GitHub release that betas used to overwrite. It stays as it is.
 - The CLI's own code. Only the workflows, the build's API host and the two release scripts
   change.
@@ -210,11 +229,14 @@ Starting point: in State, `5.24.0` carries `stable` and `latest`. In Mongo, stab
 - [ ] A no-op or rollback promote writes both stores and neither changes the GitHub release
       nor announces.
 - [ ] A promote never removes `latest` from any row.
-- [ ] Only the `publish` job declares `environment: production`.
-- [ ] Both CLIs write State through the one reusable workflow in `sdkman/.github`.
-- [ ] `bin/release-state.sh` and `bin/release-binary.sh` exit non-zero on a missing argument,
-      a missing variable or an unexpected answer, and never print the password.
-- [ ] `bin/release-state.sh` has automated tests against a stub State, run on every pull request.
+- [ ] No job declares an environment; the credentials are repository secrets.
+- [ ] This repository writes Mongo and State only through `sdkman/.github`'s `cli-publish`
+      action, pinned to a release tag; `bin/release-binary.sh` is gone.
+- [ ] `cli-publish` fails on a missing argument, a missing variable, an unexpected answer or
+      an unknown candidate, never writes State after a failed Mongo write, and never prints
+      a password.
+- [ ] `cli-publish` has automated tests against a stub State and a stub Mongo, run on every
+      pull request in `sdkman/.github`.
 - [ ] The version bump and the promote kind are computed by a script whose tests run on every
       pull request. They cover patch, minor and major bumps, and forward, no-op and rollback
       promotes, including `5.25.10` against `5.25.9`.
