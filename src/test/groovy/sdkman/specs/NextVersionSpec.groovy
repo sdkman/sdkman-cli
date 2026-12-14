@@ -53,6 +53,18 @@ class NextVersionSpec extends Specification {
 		result.out == "5.24.1\n"
 	}
 
+	def "it should take the higher version when two tags share a creation date"() {
+		given:
+		tagOneCommit(["5.24.1", "5.25.0"], "2026-01-01T00:00:00Z")
+
+		when:
+		def result = nextVersion("patch")
+
+		then:
+		result.exit == 0
+		result.out == "5.25.1\n"
+	}
+
 	def "it should ignore the rolling latest tag"() {
 		given:
 		tag("5.24.0", "2026-01-01T00:00:00Z")
@@ -72,6 +84,8 @@ class NextVersionSpec extends Specification {
 		tag("v5.25.0", "2026-02-01T00:00:00Z")
 		tag("5.25.0-rc1", "2026-03-01T00:00:00Z")
 		tag("05.1.0", "2026-04-01T00:00:00Z")
+		tag("5.08.0", "2026-05-01T00:00:00Z")
+		tag("5.8.01", "2026-06-01T00:00:00Z")
 
 		when:
 		def result = nextVersion("minor")
@@ -130,8 +144,12 @@ class NextVersionSpec extends Specification {
 	}
 
 	private void tag(String name, String date) {
-		run(["git", "commit", "-q", "--allow-empty", "-m", "commit for $name"], date)
-		run(["git", "tag", name])
+		tagOneCommit([name], date)
+	}
+
+	private void tagOneCommit(List<String> names, String date) {
+		run(["git", "commit", "-q", "--allow-empty", "-m", "commit for ${names.join(' and ')}"], date)
+		names.each { run(["git", "tag", it]) }
 	}
 
 	private Map run(List<String> command, String date = "2026-01-01T00:00:00Z") {
