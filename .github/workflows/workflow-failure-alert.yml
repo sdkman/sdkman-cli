@@ -7,4 +7,6 @@ on:
 jobs:
   notify:
     uses: sdkman/.github/.github/workflows/reusable-workflow-failure-alert.yml@main
-    secrets: inherit
+    secrets:
+      OPENCLAW_HOOK_URL: ${{ secrets.OPENCLAW_HOOK_URL }}
+      OPENCLAW_HOOK_TOKEN: ${{ secrets.OPENCLAW_HOOK_TOKEN }}
