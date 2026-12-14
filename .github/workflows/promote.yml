@@ -23,6 +23,7 @@ jobs:
     outputs:
       target: ${{ steps.plan.outputs.target }}
       stable: ${{ steps.plan.outputs.stable }}
+      kind: ${{ steps.plan.outputs.kind }}
     steps:
       - name: Require master
         shell: bash
@@ -90,15 +91,16 @@ jobs:
         env:
           TARGET: ${{ needs.resolve.outputs.target }}
           KIND: ${{ steps.check.outputs.kind }}
+          PLANNED_KIND: ${{ needs.resolve.outputs.kind }}
         run: |
           prerelease=$(gh release view "${TARGET}" --json isPrerelease --jq .isPrerelease)
           full=$(gh release list --limit 1000 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
           newest=$(printf '%s\n' "$full" "${TARGET}" | sort -V | tail -n 1)
           go=false
-          if [ "$KIND" = "no-op" ] && [ "$prerelease" = "true" ] && [ "$newest" = "${TARGET}" ]; then
+          if [ "$PLANNED_KIND" != "rollback" ] && [ "$KIND" = "no-op" ] && [ "$prerelease" = "true" ] && [ "$newest" = "${TARGET}" ]; then
             go=true
           fi
-          echo "kind=${KIND} prerelease=${prerelease} newest=${newest} go=${go}"
+          echo "planned_kind=${PLANNED_KIND} kind=${KIND} prerelease=${prerelease} newest=${newest} go=${go}"
           echo "go=${go}" >> "$GITHUB_OUTPUT"
 
       - name: Write the changelog
