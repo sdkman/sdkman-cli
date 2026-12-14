@@ -121,6 +121,20 @@ jobs:
           cat "$notes"
           echo "notes=${notes}" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-java@v6
+        if: steps.decide.outputs.go == 'true'
+        with:
+          distribution: 'temurin'
+          java-version: '11'
+          cache: 'gradle'
+
+      - name: Prepare the announcement
+        if: steps.decide.outputs.go == 'true'
+        shell: bash
+        env:
+          TARGET: ${{ needs.resolve.outputs.target }}
+        run: ./gradlew -Penv=stable -Prelease="$TARGET" help
+
       - name: Make the beta the latest release
         if: steps.decide.outputs.go == 'true'
         shell: bash
@@ -128,13 +142,6 @@ jobs:
           TARGET: ${{ needs.resolve.outputs.target }}
           NOTES: ${{ steps.changelog.outputs.notes }}
         run: gh release edit "${TARGET}" --notes-file "$NOTES" --prerelease=false --latest
-
-      - uses: actions/setup-java@v6
-        if: steps.decide.outputs.go == 'true'
-        with:
-          distribution: 'temurin'
-          java-version: '11'
-          cache: 'gradle'
 
       - name: Announce Release
         if: steps.decide.outputs.go == 'true'
