@@ -1,51 +1,141 @@
-name: Beta Release
+name: Beta
+
 on:
-  push:
-    branches:
-      - master
-    paths-ignore:
-      - .github/workflows/*
+  workflow_dispatch:
+    inputs:
+      level:
+        type: choice
+        description: "Release level"
+        required: true
+        options:
+          - "patch"
+          - "minor"
+          - "major"
+        default: "patch"
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  pre-release:
-    name: "Beta Release"
-    environment: production
-    runs-on: "ubuntu-latest"
-    services:
-      mongodb:
-        image: mongo:3.2
-        ports:
-          - 27017:27017
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.next.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Require master
+        shell: bash
+        run: test "$GITHUB_REF" = "refs/heads/master" || { echo "::error::Start this workflow from master"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Next version
+        id: next
+        shell: bash
+        env:
+          LEVEL: ${{ github.event.inputs.level }}
+        run: |
+          version=$(bash bin/next-version.sh "$LEVEL")
+          echo "Setting version to $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: [ version ]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Require master
+        shell: bash
+        run: test "$GITHUB_REF" = "refs/heads/master" || { echo "::error::Start this workflow from master"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
       - uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '11'
           cache: 'gradle'
+
       - name: Run tests
         run: ./gradlew clean test --info
-      - name: Set short git hash
-        id: var
-        run: echo "::set-output name=sha_short::$(git rev-parse --short HEAD)"
-      - name: Build artifacts
-        run: ./gradlew -Penv=beta -Phash=${{ steps.var.outputs.sha_short }} clean assemble
-      - name: Release
-        if: github.repository == 'sdkman/sdkman-cli'
-        uses: "marvinpinto/action-automatic-releases@latest"
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          automatic_release_tag: "latest"
-          prerelease: true
-          title: "Beta release"
-          files: |
-            build/distributions/sdkman-cli-*.zip
-      - name: Update MongoDB
-        if: github.repository == 'sdkman/sdkman-cli'
-        env:
-          MONGO_URL: ${{ secrets.MONGO_URL }}
-          MONGO_USERNAME: ${{ secrets.MONGO_USERNAME }}
-          MONGO_PASSWORD: ${{ secrets.MONGO_PASSWORD }}
-          SHORT_HASH: ${{ steps.var.outputs.sha_short }}
-        run: bin/release-binary.sh "$MONGO_URL" "$MONGO_USERNAME" "$MONGO_PASSWORD" "$SHORT_HASH" "latest"
 
+      - name: Build artifacts
+        run: ./gradlew -Penv=stable -Prelease="$VERSION" clean assemble
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          retention-days: 30
+          name: sdkman-cli-zip
+          path: build/distributions/sdkman-cli-${{ needs.version.outputs.version }}.zip
+          if-no-files-found: error
+
+  release:
+    needs: [ version, build ]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Require master
+        shell: bash
+        run: test "$GITHUB_REF" = "refs/heads/master" || { echo "::error::Start this workflow from master"; exit 1; }
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Download zip
+        uses: actions/download-artifact@v4
+        with:
+          name: sdkman-cli-zip
+          path: dist
+
+      - name: Tag the commit
+        shell: bash
+        run: |
+          if git show-ref --verify --quiet "refs/tags/${VERSION}"; then
+            tagged=$(git rev-list -n 1 "refs/tags/${VERSION}")
+            test "$tagged" = "$GITHUB_SHA" || { echo "::error::Tag ${VERSION} names ${tagged}, not ${GITHUB_SHA}"; exit 1; }
+          else
+            git tag "$VERSION" "$GITHUB_SHA"
+            git push origin "refs/tags/${VERSION}"
+          fi
+
+      - name: Create the prerelease
+        shell: bash
+        run: |
+          zip="sdkman-cli-${VERSION}.zip"
+          if ! assets=$(gh release view "$VERSION" --json assets --jq '.assets[].name'); then
+            gh release create "$VERSION" "dist/${zip}" --prerelease --verify-tag --generate-notes --title "$VERSION"
+          elif ! grep -Fxq "$zip" <<<"$assets"; then
+            gh release upload "$VERSION" "dist/${zip}"
+          fi
+
+  publish:
+    needs: [ version, release ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require master
+        shell: bash
+        run: test "$GITHUB_REF" = "refs/heads/master" || { echo "::error::Start this workflow from master"; exit 1; }
+
+      - name: Publish to Mongo and State
+        uses: sdkman/.github/actions/cli-publish@v1
+        with:
+          command: beta
+          candidate: sdkcli
+          version: ${{ needs.version.outputs.version }}
+          rows: |
+            UNIVERSAL=https://github.com/sdkman/sdkman-cli/releases/download/${{ needs.version.outputs.version }}/sdkman-cli-${{ needs.version.outputs.version }}.zip
+          password: ${{ secrets.SDKCLI_PASSWORD }}
+          mongo-url: ${{ secrets.MONGO_URL }}
+          mongo-username: ${{ secrets.MONGO_USERNAME }}
+          mongo-password: ${{ secrets.MONGO_PASSWORD }}
