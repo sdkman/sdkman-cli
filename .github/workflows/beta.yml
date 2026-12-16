@@ -134,7 +134,7 @@ jobs:
         run: test "$GITHUB_REF" = "refs/heads/master" || { echo "::error::Start this workflow from master"; exit 1; }
 
       - name: Publish to Mongo and State
-        uses: sdkman/.github/actions/cli-publish@v1
+        uses: sdkman/.github/actions/cli-publish@v1.1
         with:
           command: beta
           candidate: sdkcli
