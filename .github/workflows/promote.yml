@@ -31,7 +31,7 @@ jobs:
 
       - name: Plan the promote
         id: plan
-        uses: sdkman/.github/actions/cli-publish@v1
+        uses: sdkman/.github/actions/cli-publish@v1.1
         with:
           command: plan-promote
           candidate: sdkcli
@@ -52,7 +52,7 @@ jobs:
         run: test "$GITHUB_REF" = "refs/heads/master" || { echo "::error::Start this workflow from master"; exit 1; }
 
       - name: Promote in Mongo and State
-        uses: sdkman/.github/actions/cli-publish@v1
+        uses: sdkman/.github/actions/cli-publish@v1.1
         with:
           command: promote
           candidate: sdkcli
@@ -79,7 +79,7 @@ jobs:
 
       - name: Check the target is still stable
         id: check
-        uses: sdkman/.github/actions/cli-publish@v1
+        uses: sdkman/.github/actions/cli-publish@v1.1
         with:
           command: plan-promote
           candidate: sdkcli
