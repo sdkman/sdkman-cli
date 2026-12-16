@@ -92,6 +92,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set Git Config
+        shell: bash
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+
       - name: Download zip
         uses: actions/download-artifact@v4
         with:
@@ -105,7 +111,7 @@ jobs:
             tagged=$(git rev-list -n 1 "refs/tags/${VERSION}")
             test "$tagged" = "$GITHUB_SHA" || { echo "::error::Tag ${VERSION} names ${tagged}, not ${GITHUB_SHA}"; exit 1; }
           else
-            git tag "$VERSION" "$GITHUB_SHA"
+            git tag -a "$VERSION" -m "$VERSION" "$GITHUB_SHA"
             git push origin "refs/tags/${VERSION}"
           fi
 
