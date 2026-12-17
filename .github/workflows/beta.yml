@@ -99,7 +99,7 @@ jobs:
           git config user.email github-actions@github.com
 
       - name: Download zip
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: sdkman-cli-zip
           path: dist
