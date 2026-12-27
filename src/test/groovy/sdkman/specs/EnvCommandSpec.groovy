@@ -495,6 +495,33 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		!bash.output.contains('ant')
 	}
 
+	def "should skip invalid .sdkmanrc entries and restore valid candidates on 'sdk env clear'"() {
+		given:
+		installCandidate('groovy', '2.4.6', true)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		new File(bash.workDir, '.sdkmanrc').text = "grails 2.1.0\npath=foo=bar\ngroovy=../../x\n"
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		bash.execute('SDKMAN_ENV=$PWD')
+		assert !shellState().contains('SDKMAN_ENV= ')
+
+		when:
+		bash.execute("sdk env clear")
+
+		then:
+		verifyAll(bash.output) {
+			contains('Invalid candidate format!')
+			contains('Invalid entry in .sdkmanrc!')
+			contains("'path=foo=bar' is not a valid candidate=version entry.")
+			contains('Restored groovy version to 2.4.6 (default)')
+		}
+		shellState().contains('SDKMAN_ENV= ')
+	}
+
 	def "should not execute 'sdk env clear' when entering a subdirectory within the current active configuration"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {

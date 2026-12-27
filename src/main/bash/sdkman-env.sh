@@ -133,7 +133,17 @@ function __sdkman_clear_env() {
 		return 1
 	fi
 
-	__sdkman_env_each_candidate "${SDKMAN_ENV}/${sdkmanrc}" "__sdkman_env_restore_default_version"
+	local line normalised_line
+	while IFS= read -r line || [[ -n "$line" ]]; do
+		normalised_line="$(__sdkman_normalise "$line")"
+
+		__sdkman_is_blank_line "$normalised_line" && continue
+
+		__sdkman_env_check_entry "$normalised_line" "candidate" || continue
+
+		__sdkman_env_restore_default_version "${normalised_line%=*}"
+	done < "${SDKMAN_ENV}/${sdkmanrc}"
+
 	unset SDKMAN_ENV
 }
 
@@ -174,6 +184,7 @@ function __sdkman_env_each_candidate() {
 
 function __sdkman_env_check_entry() {
 	local -r entry="$1"
+	local -r scope="$2"
 
 	if ! __sdkman_matches_candidate_format "$entry"; then
 		__sdkman_echo_red "Invalid candidate format!"
@@ -188,7 +199,7 @@ function __sdkman_env_check_entry() {
 		return 1
 	fi
 
-	if ! __sdkman_is_valid_segment "${entry#*=}"; then
+	if [[ "$scope" != "candidate" ]] && ! __sdkman_is_valid_segment "${entry#*=}"; then
 		__sdkman_echo_invalid_entry "$entry"
 		return 1
 	fi
