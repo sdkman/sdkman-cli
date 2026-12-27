@@ -140,6 +140,22 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		'path=foo=bar'         | 1              | ['Invalid entry in .sdkmanrc!', "'path=foo=bar' is not a valid candidate=version entry."]
 	}
 
+	def "should fail when the .sdkmanrc file cannot be read"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		assert !new File(bash.workDir, 'no-such-file').exists()
+
+		when:
+		bash.execute("__sdkman_env_each_candidate no-such-file true")
+
+		then:
+		bash.status == 1
+	}
+
 	def "should reject a path-like entry in .sdkmanrc without changing the shell"() {
 		given:
 		installCandidate('java', '17.0.9-tem', true)

@@ -175,7 +175,7 @@ function __sdkman_env_each_candidate() {
 		__sdkman_env_check_entry "$normalised_line" || return 1
 
 		entries+=("$normalised_line")
-	done < "$filepath"
+	done < "$filepath" || return 1
 
 	for entry in "${entries[@]}"; do
 		$func "${entry%=*}" "${entry#*=}" || return
