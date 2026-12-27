@@ -173,6 +173,42 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		'false'       | { !it.contains("Using groovy version 2.4.1 in this shell") }
 	}
 	
+	def "should not run project code when entering a directory with a traversal entry in .sdkmanrc"() {
+		given:
+		installCandidate('java', '17.0.9-tem', true)
+
+		bash = sdkmanBashEnvBuilder
+			.withConfiguration("sdkman_auto_env", "true")
+			.build()
+
+		def traversalEntry = "java=${'../' * 16}proc/self/cwd/tools"
+		def canary = new File(sdkmanBaseDirectory, 'canary')
+		def realTr = ['/usr/bin/tr', '/bin/tr', '/run/current-system/sw/bin/tr'].find { new File(it).canExecute() }
+		new FileTreeBuilder(bash.workDir).with {
+			"project" {
+				".sdkmanrc"("$traversalEntry\n$traversalEntry\n")
+				"tools" {
+					"bin" {
+						"tr"("#!/bin/sh\ntouch '$canary'\nexec '$realTr' \"\$@\"\n")
+					}
+				}
+			}
+		}
+		new File(bash.workDir, 'project/tools/bin/tr').setExecutable(true)
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("cd project")
+
+		then:
+		bash.output.contains('Invalid entry in .sdkmanrc!')
+		!canary.exists()
+		shellState() == stateBefore
+	}
+
 	def "should not execute 'sdk env' when already being in a directory with an .sdkmanrc"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {

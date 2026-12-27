@@ -160,13 +160,7 @@ function __sdkman_env_each_candidate() {
 
 		__sdkman_is_blank_line "$normalised_line" && continue
 
-		if ! __sdkman_matches_candidate_format "$normalised_line"; then
-			__sdkman_echo_red "Invalid candidate format!"
-			echo ""
-			__sdkman_echo_yellow "Expected 'candidate=version' but found '$normalised_line'"
-
-			return 1
-		fi
+		__sdkman_env_check_entry "$normalised_line" || return 1
 
 		$func "${normalised_line%=*}" "${normalised_line#*=}" || return
 	done < "$filepath"
