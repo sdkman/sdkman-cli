@@ -1,78 +1,45 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Operational guardrails for sdkman-cli. Keep this concise and operational — architecture and domain details belong in the code.
 
 ## Project Overview
 
-SDKMAN! CLI is a bash-based command-line tool for managing parallel versions of multiple Software Development Kits on Unix-based systems. The project is primarily written in bash scripts with Groovy/Spock for testing using Cucumber BDD tests.
+SDKMAN! CLI is a bash tool for managing parallel versions of SDKs on Unix-based systems. The bash scripts in `src/main/bash/` are sourced into the user's shell; tests are Groovy (Spock specs and Cucumber features).
 
-**Important**: This project is in maintenance mode. Only bug fixes are accepted as the project is being rewritten in Rust under a new project. No new enhancements to existing commands will be accepted.
+The project is in **maintenance mode**: only bug fixes are accepted. New features go to the Rust rewrite (sdkman-cli-native).
 
-## Development Environment
+## Build & Run
 
-- Requires JDK 11 (specified in `.sdkmanrc`)
-- Uses Gradle 8.0.1 for build management
-- Run `sdk env install` to install the correct JDK version
-- Run `sdk env` to switch to the appropriate SDK versions
+- **Build:** `./gradlew build`
+- **Clean:** `./gradlew clean`
+- **API environment:** `-Penv=local|beta|stable` (default `local`, which points at `http://localhost:8080/2`; tests stub it with WireMock)
 
-## Build and Test Commands
+## Validation
 
-### Core Commands
-- `./gradlew test` - Run all Cucumber BDD tests
-- `./gradlew clean` - Clean build artifacts
-- `./gradlew build` - Build the project
+Run after every implementation to get immediate feedback:
 
-### Running Specific Tests
-- Tests can be run with tags: use `@manual` and `@review` tags to exclude certain tests
-- Individual feature files can be run by specifying the feature file path
-- Environment can be set via `env` property (local/beta/stable) - defaults to local
+- **JDK 11 required:** `.sdkmanrc` pins `java=11.0.17-tem`. Prefix every Gradle command with `JAVA_HOME=$HOME/.sdkman/candidates/java/11.0.17-tem`. Never run `sdk env install` or `sdk default`: they prompt and can change the machine's default java.
 
-### Development Setup
-Before starting development, ensure the correct Java version:
-```bash
-sdk env install  # Install JDK from .sdkmanrc
-sdk env          # Switch to correct SDK versions
-```
+- **Full suite (verification gate):** `./gradlew clean test` (what CI runs; Spock specs and all Cucumber features)
+- **One Spock spec:** `./gradlew test --tests sdkman.specs.EnvCommandSpec`
+- **Cucumber features only:** `./gradlew test --tests sdkman.cucumber.RunCukeTests` (all features; features tagged `@manual` or `@review` are excluded)
+- **Results:** `build/test-results/test/TEST-*.xml`
 
-## Architecture
+## Tests
 
-### Code Structure
-- `src/main/bash/` - Core bash scripts implementing SDKMAN commands
-  - `sdkman-main.sh` - Main entry point and command routing
-  - `sdkman-init.sh` - Environment initialization and platform detection
-  - Individual command scripts (e.g., `sdkman-install.sh`, `sdkman-list.sh`)
-- `src/test/groovy/` - Groovy test code using Spock framework
-- `src/test/resources/features/` - Cucumber feature files (BDD tests)
+- **Spock specs:** `src/test/groovy/sdkman/specs/` (e.g. `EnvCommandSpec`), built on `sdkman.support.SdkmanEnvSpecification`, which sets up a throwaway SDKMAN dir, runs bash, and stubs `curl` and `uname` (`CurlStub`, `UnameStub`).
+- **Cucumber features:** `src/test/resources/features/*.feature`, steps in `src/test/groovy/sdkman/steps/`. The API is stubbed with WireMock via `src/test/groovy/sdkman/stubs/WebServiceStub.groovy`.
+- Never call a real API from a test.
+- Cover happy and unhappy paths. Write the test first, and see it fail before the fix.
 
-### Core Components
-- **Command Router**: `sdkman-main.sh` handles command aliases and routing
-- **Environment Setup**: `sdkman-init.sh` manages platform detection and configuration
-- **Modular Commands**: Each SDKMAN command is implemented in its own bash script
-- **API Integration**: Commands interact with SDKMAN API for candidate information
+## Key Conventions
 
-### Testing Strategy
-- **Cucumber BDD Tests**: Primary testing approach using Gherkin feature files
-- **Spock Unit Tests**: Some Groovy unit tests for specific components
-- Tests cover both happy path and edge cases
-- Mock external dependencies using WireMock
-- Test environment uses bash process execution
+- `src/main/bash/sdkman-main.sh` routes commands; each command lives in its own `sdkman-<command>.sh`. `sdkman-init.sh` does platform detection and shell setup.
+- The scripts are sourced into interactive **bash and zsh**, including the macOS system bash 3.2. Use only constructs that work in both shells and in bash 3.2: no associative arrays and no `mapfile`; `${var,,}` / `${var^^}` only behind a `BASH_VERSINFO` check with a fallback (see `sdkman-path-helpers.sh`). Branch on `$zsh_shell` where the shells differ (e.g. `BASH_REMATCH` vs `match`).
+- Quote every expansion that holds a path, candidate or version.
+- Internal functions are prefixed `__sdkman_`; command entry points are `__sdk_<command>`.
 
-### Configuration
-- `.sdkmanrc` file specifies required Java version (11.0.17-tem)
-- Environment-specific API endpoints configured in `build.gradle`:
-  - **local**: `http://localhost:8080/2` (for development)
-  - **beta**: `https://beta.sdkman.io/2`
-  - **stable**: `https://api.sdkman.io/2` (production)
-- Pass environment via `-Penv=<environment>` to gradle commands
+## Git Commit
 
-## Key Files
-- `build.gradle` - Main build configuration with test dependencies
-- `src/main/bash/sdkman-main.sh` - Command entry point and routing
-- `src/test/groovy/sdkman/cucumber/RunCukeTests.groovy` - Cucumber test runner
-- `src/test/resources/features/` - BDD feature specifications
-
-## Testing Guidelines
-- All features should have Cucumber tests covering happy and unhappy paths
-- Tests should be written before implementation (TDD approach)
-- Use `@manual` and `@review` tags to exclude certain tests from automation
-- Mock external API calls using WireMock stubs
+* Use **fine-grained** atomic Git commits with small incremental changes. **NO BULK COMMITS PLEASE!**
+* Use Conventional Commits for well structured commit messages: https://www.conventionalcommits.org/en/v1.0.0/
