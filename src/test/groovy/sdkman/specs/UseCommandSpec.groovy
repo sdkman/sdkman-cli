@@ -31,7 +31,7 @@ class UseCommandSpec extends SdkmanEnvSpecification {
 		shellState() == stateBefore
 
 		where:
-		version << ['../../x', '..', '.']
+		version << ['../../x', '..', '.', '../../missing']
 	}
 
 	def "should not create a current link for a path-like version"() {
