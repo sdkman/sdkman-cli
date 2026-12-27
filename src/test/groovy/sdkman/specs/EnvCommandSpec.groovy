@@ -538,6 +538,27 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		shellState().contains('SDKMAN_ENV= ')
 	}
 
+	def "should skip comments and blank lines and restore the last unterminated line on 'sdk env clear'"() {
+		given:
+		installCandidate('groovy', '2.4.6', true)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		new File(bash.workDir, '.sdkmanrc').text = "# a comment\n\n  groovy = 2.4.1 # inline"
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		bash.execute('SDKMAN_ENV=$PWD')
+
+		when:
+		bash.execute("sdk env clear")
+
+		then:
+		bash.output.contains('Restored groovy version to 2.4.6 (default)')
+		!bash.output.contains('Invalid')
+	}
+
 	def "should not execute 'sdk env clear' when entering a subdirectory within the current active configuration"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {
