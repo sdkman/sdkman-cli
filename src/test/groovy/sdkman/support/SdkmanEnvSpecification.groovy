@@ -8,6 +8,7 @@ import java.nio.file.Paths
 
 import static java.nio.file.Files.createSymbolicLink
 import static sdkman.support.FilesystemUtils.prepareBaseDir
+import static sdkman.support.FilesystemUtils.prepareCandidateWithVersionFolder
 
 abstract class SdkmanEnvSpecification extends BashEnvSpecification {
 
@@ -54,10 +55,9 @@ abstract class SdkmanEnvSpecification extends BashEnvSpecification {
 	}
 
 	void installCandidate(String candidate, String version, boolean makeDefault) {
-		def versionDirectory = new File(candidatesDirectory, "$candidate/$version")
-		new File(versionDirectory, "bin").mkdirs()
+		def versionDirectory = prepareCandidateWithVersionFolder(candidatesDirectory.path, candidate, version)
 		if (makeDefault) {
-			createSymbolicLink(Paths.get("$candidatesDirectory/$candidate/current"), versionDirectory.toPath())
+			createSymbolicLink(Paths.get("$candidatesDirectory/$candidate/current"), versionDirectory)
 		}
 	}
 
