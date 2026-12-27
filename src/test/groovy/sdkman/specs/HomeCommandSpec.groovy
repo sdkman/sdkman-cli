@@ -28,6 +28,24 @@ class HomeCommandSpec extends SdkmanEnvSpecification {
 		!bash.output.contains('candidates/java/../../x')
 	}
 
+	def "should reject a path-like version that has no target directory"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		bash.execute('[[ ! -e "$SDKMAN_CANDIDATES_DIR/java/../../missing" ]]')
+		assert bash.status == 0
+
+		when:
+		bash.execute("sdk home java ../../missing")
+
+		then:
+		bash.status == 1
+		bash.output.contains('Stop! ../../missing is not a valid java version.')
+	}
+
 	def "should reject a path-like candidate"() {
 		given:
 		bash = sdkmanBashEnvBuilder
