@@ -85,6 +85,33 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		]
 	}
 
+	def "should use a plain, local or plus-sign version contained in .sdkmanrc"() {
+		given:
+		installCandidate('java', '17.0.9-tem', true)
+		installCandidate('java', '21.0.1+12-open', false)
+		new File(sdkmanBaseDirectory, 'opt/jdk/bin').mkdirs()
+		createSymbolicLink(Paths.get("$candidatesDirectory/java/my-jdk"), Paths.get("$sdkmanBaseDirectory/opt/jdk"))
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		new File(bash.workDir, '.sdkmanrc').text = "java=$version\n"
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		when:
+		bash.execute("sdk env")
+
+		then:
+		bash.status == 0
+		bash.output.contains("Using java version $version in this shell.")
+		shellState().contains("java/$version/bin")
+
+		where:
+		version << ['17.0.9-tem', 'my-jdk', '21.0.1+12-open']
+	}
+
 	def "should execute 'sdk env' when entering a directory with an .sdkmanrc"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {
