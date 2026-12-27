@@ -56,4 +56,27 @@ class UseCommandSpec extends SdkmanEnvSpecification {
 		shellState() == stateBefore
 		!Files.exists(candidatesDirectory.toPath().resolve('java/current'), LinkOption.NOFOLLOW_LINKS)
 	}
+
+	def "should reject a path-like candidate passed directly to __sdk_use"() {
+		given:
+		new File(sdkmanDotDirectory, 'java/17.0.9-tem').mkdirs()
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		bash.execute('[[ -d "$SDKMAN_CANDIDATES_DIR/../java/17.0.9-tem" ]]')
+		assert bash.status == 0
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("__sdk_use ../java 17.0.9-tem")
+
+		then:
+		bash.status == 1
+		bash.output.contains('Stop! ../java is not a valid candidate.')
+		!Files.exists(sdkmanDotDirectory.toPath().resolve('java/current'), LinkOption.NOFOLLOW_LINKS)
+		shellState() == stateBefore
+	}
 }
