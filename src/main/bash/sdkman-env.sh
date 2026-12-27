@@ -172,6 +172,34 @@ function __sdkman_env_each_candidate() {
 	done < "$filepath"
 }
 
+function __sdkman_env_check_entry() {
+	local -r entry="$1"
+
+	if ! __sdkman_matches_candidate_format "$entry"; then
+		__sdkman_echo_red "Invalid candidate format!"
+		echo ""
+		__sdkman_echo_yellow "Expected 'candidate=version' but found '$entry'"
+
+		return 1
+	fi
+
+	if ! __sdkman_is_valid_candidate "${entry%=*}"; then
+		__sdkman_echo_invalid_entry "$entry"
+		return 1
+	fi
+
+	if ! __sdkman_is_valid_segment "${entry#*=}"; then
+		__sdkman_echo_invalid_entry "$entry"
+		return 1
+	fi
+}
+
+function __sdkman_echo_invalid_entry() {
+	__sdkman_echo_red "Invalid entry in .sdkmanrc!"
+	echo ""
+	__sdkman_echo_yellow "'$1' is not a valid candidate=version entry."
+}
+
 function __sdkman_is_symlink() {
 	[[ -h "$1" ]]
 }

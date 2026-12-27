@@ -112,6 +112,34 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		version << ['17.0.9-tem', 'my-jdk', '21.0.1+12-open']
 	}
 
+	def "should check the format and path segments of an .sdkmanrc entry"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		when:
+		bash.execute("__sdkman_env_check_entry '$line'")
+
+		then:
+		bash.status == expectedStatus
+		expectedMessages.every { bash.output.contains(it) }
+		expectedStatus == 1 || !bash.output.contains('Invalid')
+
+		where:
+		line                   | expectedStatus | expectedMessages
+		'java=17.0.9-tem'      | 0              | []
+		'java=my-jdk'          | 0              | []
+		'java=21.0.1+12-open'  | 0              | []
+		'groovy2.4.1'          | 1              | ['Invalid candidate format!', "Expected 'candidate=version' but found 'groovy2.4.1'"]
+		'java=../x'            | 1              | ['Invalid entry in .sdkmanrc!', "'java=../x' is not a valid candidate=version entry."]
+		'java=..'              | 1              | ['Invalid entry in .sdkmanrc!', "'java=..' is not a valid candidate=version entry."]
+		'java=.'               | 1              | ['Invalid entry in .sdkmanrc!', "'java=.' is not a valid candidate=version entry."]
+		'path=foo=bar'         | 1              | ['Invalid entry in .sdkmanrc!', "'path=foo=bar' is not a valid candidate=version entry."]
+	}
+
 	def "should execute 'sdk env' when entering a directory with an .sdkmanrc"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {
