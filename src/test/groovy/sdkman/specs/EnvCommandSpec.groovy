@@ -236,6 +236,27 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		'groovy=2.4.1\njava=..'                        | 'groovy 2.4.1'
 	}
 
+	def "should report an .sdkmanrc format error once and install nothing on 'sdk env install'"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		new File(bash.workDir, '.sdkmanrc').text = "groovy=2.4.1\nscala 3.4.0\n"
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("sdk env install")
+
+		then:
+		bash.status == 1
+		bash.output.count('Invalid candidate format!') == 1
+		!bash.output.contains('groovy 2.4.1')
+		shellState() == stateBefore
+	}
+
 	def "should execute 'sdk env' when entering a directory with an .sdkmanrc"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {
