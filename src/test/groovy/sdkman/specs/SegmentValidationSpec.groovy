@@ -52,4 +52,57 @@ class SegmentValidationSpec extends SdkmanEnvSpecification {
 		'../java'  | 1
 		'..'       | 1
 	}
+
+	def "should reject an invalid candidate with a stop message"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		when:
+		bash.execute("__sdkman_check_candidate_valid '../java'")
+
+		then:
+		bash.status == 1
+		bash.output.contains('Stop! ../java is not a valid candidate.')
+	}
+
+	def "should reject an invalid version with a stop message"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		when:
+		bash.execute("__sdkman_check_version_valid java '../x'")
+
+		then:
+		bash.status == 1
+		bash.output.contains('Stop! ../x is not a valid java version.')
+	}
+
+	def "should accept a valid candidate and version silently"() {
+		given:
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		when:
+		bash.execute("__sdkman_check_candidate_valid java")
+		def candidateStatus = bash.status
+		def candidateOutput = bash.output
+		bash.execute("__sdkman_check_version_valid java 17.0.9-tem")
+
+		then:
+		candidateStatus == 0
+		!candidateOutput.contains('Stop!')
+		bash.status == 0
+		!bash.output.contains('Stop!')
+	}
 }

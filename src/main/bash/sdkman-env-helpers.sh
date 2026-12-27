@@ -50,6 +50,27 @@ function __sdkman_is_valid_candidate() {
 	__sdkman_is_valid_segment "$candidate" && [[ "$candidate" != *=* ]]
 }
 
+function __sdkman_check_candidate_valid() {
+	local candidate="$1"
+
+	if ! __sdkman_is_valid_candidate "$candidate"; then
+		echo ""
+		__sdkman_echo_red "Stop! ${candidate} is not a valid candidate."
+		return 1
+	fi
+}
+
+function __sdkman_check_version_valid() {
+	local candidate="$1"
+	local version="$2"
+
+	if ! __sdkman_is_valid_segment "$version"; then
+		echo ""
+		__sdkman_echo_red "Stop! ${version} is not a valid ${candidate} version."
+		return 1
+	fi
+}
+
 function __sdkman_determine_version() {
 	local candidate version folder
 
