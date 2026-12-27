@@ -140,6 +140,49 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		'path=foo=bar'         | 1              | ['Invalid entry in .sdkmanrc!', "'path=foo=bar' is not a valid candidate=version entry."]
 	}
 
+	def "should reject a path-like entry in .sdkmanrc without changing the shell"() {
+		given:
+		installCandidate('java', '17.0.9-tem', true)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		new FileTreeBuilder(bash.workDir).with {
+			".jdk" {
+				"bin" {
+					"java"("#!/bin/sh\n")
+				}
+			}
+			"evil" {}
+		}
+		new File(bash.workDir, '.sdkmanrc').text = "$entry\n"
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		bash.execute('[[ -d "$SDKMAN_CANDIDATES_DIR/java/../../../evil" ]]')
+		assert bash.status == 0
+
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("sdk env")
+
+		then:
+		bash.status == 1
+		bash.output.contains('Invalid entry in .sdkmanrc!')
+		shellState() == stateBefore
+
+		where:
+		entry << [
+			'java=../../../evil',
+			'java=..',
+			'java=.',
+			'path=foo=bar',
+			"java=${'../' * 16}proc/self/cwd/.jdk"
+		]
+	}
+
 	def "should execute 'sdk env' when entering a directory with an .sdkmanrc"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {
