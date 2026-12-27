@@ -38,6 +38,18 @@ function __sdkman_check_version_present() {
 	fi
 }
 
+function __sdkman_is_valid_segment() {
+	local segment="$1"
+
+	[[ -n "$segment" && "$segment" != */* && "$segment" != "." && "$segment" != ".." ]]
+}
+
+function __sdkman_is_valid_candidate() {
+	local candidate="$1"
+
+	__sdkman_is_valid_segment "$candidate" && [[ "$candidate" != *=* ]]
+}
+
 function __sdkman_determine_version() {
 	local candidate version folder
 
