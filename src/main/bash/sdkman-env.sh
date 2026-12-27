@@ -39,6 +39,7 @@ function __sdkman_setup_env() {
 		return 1
 	fi
 
+	__sdkman_env_each_candidate "$sdkmanrc" "true" || return 1
 	__sdkman_env_each_candidate "$sdkmanrc" "__sdkman_install_keeping_default"
 	__sdkman_load_env "$sdkmanrc"
 }

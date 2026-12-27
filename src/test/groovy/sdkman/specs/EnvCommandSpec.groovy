@@ -207,6 +207,35 @@ class EnvCommandSpec extends SdkmanEnvSpecification {
 		shellState() == stateBefore
 	}
 
+	def "should report an invalid .sdkmanrc entry once and install nothing on 'sdk env install'"() {
+		given:
+		installCandidate('java', '17.0.9-tem', true)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		new File(bash.workDir, '.jdk/bin').mkdirs()
+		new File(bash.workDir, '.sdkmanrc').text = "$sdkmanrc\n"
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("sdk env install")
+
+		then:
+		bash.status == 1
+		bash.output.count('Invalid entry in .sdkmanrc!') == 1
+		!bash.output.contains(unwanted)
+		shellState() == stateBefore
+
+		where:
+		sdkmanrc                                       | unwanted
+		"java=${'../' * 16}proc/self/cwd/.jdk"         | 'is already installed'
+		'groovy=2.4.1\njava=..'                        | 'groovy 2.4.1'
+	}
+
 	def "should execute 'sdk env' when entering a directory with an .sdkmanrc"() {
 		given:
 		new FileTreeBuilder(candidatesDirectory).with {
