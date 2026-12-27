@@ -39,6 +39,26 @@ function __sdkman_add_to_path() {
 	fi
 }
 
+function __sdkman_replace_path_entry() {
+	local old_entry new_entry remaining entry new_path
+
+	old_entry="$1"
+	new_entry="$2"
+	remaining="${PATH}:"
+	new_path=""
+
+	while [[ -n "$remaining" ]]; do
+		entry="${remaining%%:*}"
+		remaining="${remaining#*:}"
+		if [[ "$entry" == "$old_entry" || "$entry" == "$old_entry"/* ]]; then
+			entry="${new_entry}${entry#"$old_entry"}"
+		fi
+		new_path="${new_path}:${entry}"
+	done
+
+	export PATH="${new_path#:}"
+}
+
 function __sdkman_set_candidate_home() {
 	local candidate version upper_candidate
 
