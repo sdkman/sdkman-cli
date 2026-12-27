@@ -154,7 +154,8 @@ function __sdkman_env_each_candidate() {
 	local -r filepath=$1
 	local -r func=$2
 
-	local normalised_line
+	local normalised_line entry
+	local -a entries
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		normalised_line="$(__sdkman_normalise "$line")"
 
@@ -162,8 +163,12 @@ function __sdkman_env_each_candidate() {
 
 		__sdkman_env_check_entry "$normalised_line" || return 1
 
-		$func "${normalised_line%=*}" "${normalised_line#*=}" || return
+		entries+=("$normalised_line")
 	done < "$filepath"
+
+	for entry in "${entries[@]}"; do
+		$func "${entry%=*}" "${entry#*=}" || return
+	done
 }
 
 function __sdkman_env_check_entry() {
