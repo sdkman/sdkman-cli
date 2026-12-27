@@ -40,7 +40,7 @@ function __sdk_use() {
 	__sdkman_set_candidate_home "$candidate" "$version"
 
 	if [[ $PATH =~ ${SDKMAN_CANDIDATES_DIR}/${candidate}/([^/:]+) ]]; then
-		local matched_version
+		local matched_version old_entry new_entry
 
 		if [[ "$zsh_shell" == "true" ]]; then
 			matched_version=${match[1]}
@@ -48,7 +48,9 @@ function __sdk_use() {
 			matched_version=${BASH_REMATCH[1]}
 		fi
 
-		export PATH=${PATH//${SDKMAN_CANDIDATES_DIR}\/${candidate}\/${matched_version}/${SDKMAN_CANDIDATES_DIR}\/${candidate}\/${version}}
+		old_entry="${SDKMAN_CANDIDATES_DIR}/${candidate}/${matched_version}"
+		new_entry="${SDKMAN_CANDIDATES_DIR}/${candidate}/${version}"
+		__sdkman_replace_path_entry "$old_entry" "$new_entry"
 	fi
 
 	if [[ ! (-L "${SDKMAN_CANDIDATES_DIR}/${candidate}/current" || -d "${SDKMAN_CANDIDATES_DIR}/${candidate}/current") ]]; then

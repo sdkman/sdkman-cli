@@ -57,6 +57,29 @@ class UseCommandSpec extends SdkmanEnvSpecification {
 		!Files.exists(candidatesDirectory.toPath().resolve('java/current'), LinkOption.NOFOLLOW_LINKS)
 	}
 
+	def "should rewrite a PATH entry whose version contains glob characters"() {
+		given:
+		installCandidate('java', '17.0.9-tem', true)
+		installCandidate('java', 'a[b]c', false)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+
+		when:
+		bash.execute("sdk use java 'a[b]c'")
+		def stateWithGlobVersion = shellState()
+		bash.execute("sdk use java 17.0.9-tem")
+		def stateAfter = shellState()
+
+		then:
+		stateWithGlobVersion.contains('java/a[b]c/bin')
+		stateAfter.contains('java/17.0.9-tem/bin')
+		!stateAfter.contains('a[b]c')
+	}
+
 	def "should reject a path-like candidate passed directly to __sdk_use"() {
 		given:
 		new File(sdkmanDotDirectory, 'java/17.0.9-tem').mkdirs()
