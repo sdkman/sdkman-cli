@@ -4,6 +4,9 @@ import sdkman.env.SdkmanBashEnvBuilder
 import sdkman.stubs.CurlStub
 import sdkman.stubs.UnameStub
 
+import java.nio.file.Paths
+
+import static java.nio.file.Files.createSymbolicLink
 import static sdkman.support.FilesystemUtils.prepareBaseDir
 
 abstract class SdkmanEnvSpecification extends BashEnvSpecification {
@@ -31,6 +34,31 @@ abstract class SdkmanEnvSpecification extends BashEnvSpecification {
 		sdkmanDotDirectory = new File(sdkmanBaseDirectory, ".sdkman")
 		candidatesDirectory = new File(sdkmanDotDirectory, "candidates")
 		bootstrapScript = "${sdkmanDotDirectory}/bin/sdkman-init.sh"
+	}
+
+	String shellState() {
+		def savedExitCode = bash.exitCode
+		def savedCommandOutput = bash.commandOutput
+		// bash.output interleaves stderr at random points, so the state goes through a file
+		def stateFile = File.createTempFile("shell-state", ".txt")
+		try {
+			bash.execute('echo "JAVA_HOME=$JAVA_HOME GROOVY_HOME=$GROOVY_HOME PATH=$PATH SDKMAN_ENV=$SDKMAN_ENV" ' +
+				'"$(for link in "' + candidatesDirectory + '"/*/current; do echo "$link -> $(readlink "$link" 2>/dev/null)"; done)"' +
+				' >| "' + stateFile + '"')
+			stateFile.text
+		} finally {
+			stateFile.delete()
+			bash.exitCode = savedExitCode
+			bash.commandOutput = savedCommandOutput
+		}
+	}
+
+	void installCandidate(String candidate, String version, boolean makeDefault) {
+		def versionDirectory = new File(candidatesDirectory, "$candidate/$version")
+		new File(versionDirectory, "bin").mkdirs()
+		if (makeDefault) {
+			createSymbolicLink(Paths.get("$candidatesDirectory/$candidate/current"), versionDirectory.toPath())
+		}
 	}
 
 	def cleanup() {
