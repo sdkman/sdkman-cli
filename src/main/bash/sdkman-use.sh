@@ -23,6 +23,7 @@ function __sdk_use() {
 	version="$2"
 	__sdkman_check_version_present "$version" || return 1
 	__sdkman_check_candidate_present "$candidate" || return 1
+	__sdkman_check_version_valid "$candidate" "$version" || return 1
 
 	if [[ ! -d "${SDKMAN_CANDIDATES_DIR}/${candidate}/${version}" ]]; then
 		echo ""

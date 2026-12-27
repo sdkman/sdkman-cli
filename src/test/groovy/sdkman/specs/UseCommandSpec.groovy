@@ -1,0 +1,59 @@
+package sdkman.specs
+
+import sdkman.support.SdkmanEnvSpecification
+
+import java.nio.file.Files
+import java.nio.file.LinkOption
+
+class UseCommandSpec extends SdkmanEnvSpecification {
+
+	def setup() {
+		new File(sdkmanDotDirectory, 'x').mkdirs()
+	}
+
+	def "should reject a path-like version without changing the shell"() {
+		given:
+		installCandidate('java', '17.0.9-tem', true)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("sdk use java $version")
+
+		then:
+		bash.status == 1
+		bash.output.contains("Stop! $version is not a valid java version.")
+		shellState() == stateBefore
+
+		where:
+		version << ['../../x', '..', '.']
+	}
+
+	def "should not create a current link for a path-like version"() {
+		given:
+		installCandidate('java', '17.0.9-tem', false)
+
+		bash = sdkmanBashEnvBuilder
+			.build()
+
+		bash.start()
+		bash.execute("source $bootstrapScript")
+		bash.execute('[[ -d "$SDKMAN_CANDIDATES_DIR/java/../../x" ]]')
+		assert bash.status == 0
+		def stateBefore = shellState()
+
+		when:
+		bash.execute("sdk use java ../../x")
+
+		then:
+		bash.status == 1
+		bash.output.contains('Stop! ../../x is not a valid java version.')
+		shellState() == stateBefore
+		!Files.exists(candidatesDirectory.toPath().resolve('java/current'), LinkOption.NOFOLLOW_LINKS)
+	}
+}
